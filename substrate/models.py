@@ -29,6 +29,19 @@ class ReasoningNode(SQLModel, table=True):
     pinned: bool = Field(default=False)
 
 
+class NodeResponse(BaseModel):
+    id: UUID
+    parent_id: Optional[UUID]
+    node_type: str
+    content: str
+    confidence: float
+    created_by: str
+    timestamp: datetime
+    pinned: bool
+
+    model_config = {"from_attributes": True}
+
+
 class CreateNodeRequest(BaseModel):
     content: str
     node_type: str = "prompt"

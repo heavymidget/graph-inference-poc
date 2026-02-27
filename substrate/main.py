@@ -2,13 +2,14 @@ from contextlib import asynccontextmanager
 from uuid import UUID
 
 from fastapi import Depends, FastAPI
+from fastapi.middleware.cors import CORSMiddleware
 from sqlmodel import Session
 
 from .database import get_session, init_db
 from .embeddings import embed_text, serialize_embedding
 from .engine import run_reasoning_cycle
 from .graph_store import get_all_nodes, get_node, get_path_to_root
-from .models import CreateNodeRequest, ReasonRequest, ReasoningNode
+from .models import CreateNodeRequest, NodeResponse, ReasonRequest, ReasoningNode
 
 
 @asynccontextmanager
@@ -19,8 +20,15 @@ async def lifespan(app: FastAPI):
 
 app = FastAPI(title="Graph Reasoning Substrate", lifespan=lifespan)
 
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["http://localhost:5173", "http://127.0.0.1:5173"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 
-@app.post("/root", response_model=ReasoningNode)
+
+@app.post("/root", response_model=NodeResponse)
 def create_root(
     body: CreateNodeRequest,
     session: Session = Depends(get_session),
@@ -39,7 +47,7 @@ def create_root(
     return node
 
 
-@app.post("/reason/{node_id}", response_model=ReasoningNode)
+@app.post("/reason/{node_id}", response_model=NodeResponse)
 def reason(
     node_id: UUID,
     body: ReasonRequest,
@@ -49,7 +57,7 @@ def reason(
     return run_reasoning_cycle(session, node_id, body.content)
 
 
-@app.post("/node/{node_id}/pin", response_model=ReasoningNode)
+@app.post("/node/{node_id}/pin", response_model=NodeResponse)
 def toggle_pin(
     node_id: UUID,
     session: Session = Depends(get_session),
@@ -62,7 +70,7 @@ def toggle_pin(
     return node
 
 
-@app.get("/node/{node_id}", response_model=ReasoningNode)
+@app.get("/node/{node_id}", response_model=NodeResponse)
 def read_node(
     node_id: UUID,
     session: Session = Depends(get_session),
@@ -70,11 +78,15 @@ def read_node(
     return get_node(session, node_id)
 
 
+def _node_dict(node: ReasoningNode) -> dict:
+    return NodeResponse.model_validate(node).model_dump(mode="json")
+
+
 @app.get("/graph")
 def read_graph(session: Session = Depends(get_session)):
     nodes = get_all_nodes(session)
     return {
-        "nodes": [n.model_dump() for n in nodes],
+        "nodes": [_node_dict(n) for n in nodes],
         "edges": [
             {"from": str(n.parent_id), "to": str(n.id)}
             for n in nodes
@@ -90,6 +102,6 @@ def read_path(
 ):
     path = get_path_to_root(session, node_id)
     return [
-        {"node": n.model_dump(), "depth": d}
+        {"node": _node_dict(n), "depth": d}
         for n, d in reversed(path)
     ]
